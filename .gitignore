@@ -1,0 +1,15 @@
+.env
+.env.*
+!.env.example
+*.db
+__pycache__/
+*.py[cod]
+.venv/
+logs/
+backups/
+data/*
+!data/README.md
+.DS_Store
+.pytest_cache/
+*.pem
+*.key
