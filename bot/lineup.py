@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT))
 from dotenv import load_dotenv
 load_dotenv(ROOT / ".env")
 from bot.espn import ESPNWrites, SLOT  # noqa: E402
-from bot.injuries import capacities, enrich
+from bot.injuries import capacities, enrich, redraft
 
 STARTING = [("QB", 0), ("RB", 2), ("RB", 2), ("WR", 4), ("WR", 4), ("TE", 6), ("FLEX", 23), ("DST", 16), ("K", 17)]
 FLEX_POS = {"RB", "WR", "TE"}
@@ -113,6 +113,26 @@ def plan_moves(roster, assign):
     return moves
 
 
+def activation_drops(roster, assign, active_cap, settings, ranks, pending_ids):
+    """Free only necessary spots for healthy IR returns, using conservative redraft rails."""
+    returning = [p for p in roster if p['slot'] == IR and assign.get(p['id'], IR) != IR]
+    needed = sum(assign.get(p['id'], p['slot']) != IR for p in roster) - active_cap
+    if needed <= 0:
+        return []
+    if not returning or not redraft(settings) or any(p['id'] in pending_ids for p in returning):
+        raise RuntimeError('IR activation blocked: no safe automatic roster opening')
+    # Only clearly lower-value bench depth, never a starter, lock, pending player or top-40 asset.
+    floor = min((p.get('proj_season') or 0) for p in returning)
+    candidates = sorted([p for p in roster if p['slot'] == BENCH and not p.get('locked')
+                         and p.get('droppable') is True and p['id'] not in pending_ids
+                         and ranks.get(p['id'], 1) > 40 and p.get('proj_season') is not None
+                         and p['proj_season'] < floor and assign.get(p['id']) == BENCH],
+                        key=lambda p: (p['proj_season'], p.get('proj') or 0, p['id']))
+    if len(candidates) < needed:
+        raise RuntimeError('IR activation blocked: insufficient safe bench drops; manual review required')
+    return candidates[:needed]
+
+
 def run(week=None, dry=False, reason="scheduled"):
     e = ESPNWrites()
     L = e.league(views=("mStatus", "mSettings"))
@@ -123,7 +143,21 @@ def run(week=None, dry=False, reason="scheduled"):
     active_cap, ir_cap = capacities(L["settings"])
     assign = best_lineup(roster, week, ir_slots=ir_cap)
     if sum(assign.get(p["id"], p["slot"]) != IR for p in roster) > active_cap:
-        raise RuntimeError("Returning IR player requires an active roster opening before lineup changes")
+        pending_ids = {item.get('playerId') for tx in e.pending() for item in tx.get('items', [])}
+        drops = activation_drops(roster, assign, active_cap, L['settings'], e.season_ranks(), pending_ids)
+        for p in drops:
+            print(f"{'[dry] would drop' if dry else 'Dropping'} {p['name']} to activate returning IR player")
+            if not dry:
+                e.drop(p['id'], week)
+                journal(action='ir_activation_drop', week=week, drop=p['name'], player_id=p['id'], ok=True, reason=reason)
+            roster = [other for other in roster if other['id'] != p['id']]
+        if not dry:
+            roster = enrich(e.my_roster(scoring_period=week), e.season)
+            if any(p['id'] in {d['id'] for d in drops} for p in roster):
+                raise RuntimeError('IR activation drop not reflected in live roster')
+        assign = best_lineup(roster, week, ir_slots=ir_cap)
+        if sum(assign.get(p['id'], p['slot']) != IR for p in roster) > active_cap:
+            raise RuntimeError('IR activation still exceeds active capacity after cleanup')
     moves = plan_moves(roster, assign)
     starters = [p for p in roster if assign.get(p["id"], p["slot"]) not in (BENCH, IR)]
     print(f"week {week} ({reason}): {len(moves)} moves")

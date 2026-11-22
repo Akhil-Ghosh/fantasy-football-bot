@@ -42,6 +42,31 @@ def due(state, key, every_s, now):
     return now - state.get(key, 0) >= every_s
 
 
+def notify_failure(name, detail, state):
+    """Optional owner-only Telegram alert, bounded and rate-limited per failed step."""
+    target = os.environ.get('ALERT_TELEGRAM_TARGET')
+    last = state.setdefault('failure_notifications', {})
+    if not target or time.time() - last.get(name, 0) < 3600:
+        return
+    try:
+        subprocess.run([os.environ.get('OPENCLAW_BIN', '/opt/homebrew/bin/openclaw'),
+                        'message', 'send', '--channel', 'telegram', '--target', target,
+                        '--message', f'AUTOBOTS failed: {name}. {detail.strip().splitlines()[-1][:350]}'],
+                       check=True, timeout=20, capture_output=True)
+        last[name] = time.time()
+    except Exception as ex:
+        log(f'owner alert delivery failed: {type(ex).__name__}')
+
+
+def run_once(name, fn, state, key, value):
+    """Mark a scheduled pass complete only when it actually succeeded (including empty result)."""
+    run_step(name, fn, state)
+    if name not in state.get('step_errors', {}):
+        state[key] = value
+        return True
+    return False
+
+
 def run_step(name, fn, state, key=None):
     if name.startswith("waivers"):
         state["last_waivers_attempt"] = time.time()
@@ -59,6 +84,7 @@ def run_step(name, fn, state, key=None):
         state.setdefault("step_errors", {})[name] = alert
         with (ROOT / "logs" / "alerts.jsonl").open("a") as f:
             f.write(json.dumps(alert) + "\n")
+        notify_failure(name, detail, state)
         return None
 
 
@@ -82,6 +108,10 @@ def main():
     game_day = now_dt.weekday() in (3, 6, 0)  # Thu, Sun, Mon
     if game_day or due(st, "news", 3600, now):
         res = run_step("news", lambda: news.check(), st, "news")
+        # Inspect current slot legality every poll, not just a one-time injury transition.
+        if res and any(p['slot'] == 21 and p.get('injury') not in ('OUT', 'INJURY_RESERVE')
+                       for p in res['roster']):
+            run_step('lineup(IR return)', lambda: lineup.run(reason='healthy/ineligible player on IR'), st)
         if res and res["changes"]:
             starters_hit = [c for c in res["changes"] if (c["starter"] or c.get("season_ending")) and c["to"] in ("OUT", "DOUBTFUL", "INJURY_RESERVE", "SUSPENSION", "QUESTIONABLE")]
             if starters_hit:
@@ -95,16 +125,27 @@ def main():
             run_step("lineup(injury review)", lambda: lineup.run(reason="persistent injury review"), st)
             run_step("waivers(injury review)", lambda: waivers.run(reason="persistent injury review"), st)
 
+        # Byes do not change injuryStatus. Revisit uncovered, still-unlocked starters.
+        holes = [p['name'] for p in (res or {}).get('roster', [])
+                 if p['slot'] not in (20, 21) and not p.get('locked')
+                 and (p.get('proj') == 0 or p.get('injury') in ('OUT', 'INJURY_RESERVE', 'DOUBTFUL'))]
+        if game_day and holes and due(st, 'starting_hole_review', 3600, now):
+            run_step('waivers(starting holes)',
+                     lambda: waivers.run(reason=f'Prioritize immediate starting coverage for zero-projection/out starters: {holes}'),
+                     st, 'starting_hole_review')
+
     # 2) weekly passes
     day_key = now_dt.strftime("%Y-%m-%d")
     if now_dt.weekday() == 1 and now_dt.hour >= 7 and st.get("tue_pass") != day_key:
-        run_step("lineup(tuesday)", lambda: lineup.run(reason="tuesday"), st)
-        run_step("waivers(tuesday)", lambda: waivers.run(reason="tuesday"), st)
-        run_step("trades(tuesday)", lambda: trades.propose(), st)
-        st["tue_pass"] = day_key
+        for name, fn, key in [('lineup(tuesday)', lambda: lineup.run(reason='tuesday'), 'tue_lineup'),
+                              ('waivers(tuesday)', lambda: waivers.run(reason='tuesday'), 'tue_waivers'),
+                              ('trades(tuesday)', lambda: trades.propose(), 'tue_trades')]:
+            if st.get(key) != day_key:
+                run_once(name, fn, st, key, day_key)
+        if all(st.get(key) == day_key for key in ('tue_lineup', 'tue_waivers', 'tue_trades')):
+            st["tue_pass"] = day_key
     if now_dt.weekday() == 2 and now_dt.hour >= 7 and st.get("wed_pass") != day_key:
-        run_step("lineup(wednesday)", lambda: lineup.run(reason="wednesday"), st)
-        st["wed_pass"] = day_key
+        run_once("lineup(wednesday)", lambda: lineup.run(reason="wednesday"), st, 'wed_pass', day_key)
 
     # 3) pre-kickoff passes: 75 minutes before each distinct kickoff this week
     try:
@@ -118,8 +159,7 @@ def main():
             window_start = kt - timedelta(minutes=75)
             key = f"prekick_{k}"
             if window_start <= now_dt < kt and not st.get(key):
-                run_step(f"lineup(prekick {kt.strftime('%a %H:%M')})", lambda: lineup.run(week=week, reason=f"pre-kickoff {k}"), st)
-                st[key] = True
+                run_once(f"lineup(prekick {kt.strftime('%a %H:%M')})", lambda: lineup.run(week=week, reason=f"pre-kickoff {k}"), st, key, True)
     except Exception:
         log("prekick check failed\n" + traceback.format_exc()[-500:])
 

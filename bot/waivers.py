@@ -65,6 +65,17 @@ def run(dry=False, reason="scheduled"):
     roster = enrich(e.my_roster(scoring_period=week), e.season)
     if not roster:
         return []
+    # ESPN refuses ANY acquisition while a healthy player remains on IR.
+    if any(p['slot'] == 21 and p.get('injury') not in ('OUT', 'INJURY_RESERVE') for p in roster):
+        from bot import lineup
+        if dry:
+            lineup.run(week=week, dry=True, reason='IR legality before waiver review')
+            print('[dry] IR maintenance required first; deferring acquisitions until roster is re-read')
+            return []
+        lineup.run(week=week, reason='IR legality before waiver review')
+        roster = enrich(e.my_roster(scoring_period=week), e.season)
+        if any(p['slot'] == 21 and p.get('injury') not in ('OUT', 'INJURY_RESERVE') for p in roster):
+            raise RuntimeError('Waiver review blocked: ineligible player still occupies IR')
     pending = [tx for tx in e.pending() if tx.get("teamId") == TEAM_ID]
     pending_ids = {item.get("playerId") for tx in pending for item in tx.get("items", [])}
     done, failures = [], []

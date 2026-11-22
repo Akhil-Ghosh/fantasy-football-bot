@@ -144,14 +144,14 @@ class PipelineTests(unittest.TestCase):
         e.add_drop.assert_not_called()
 
     def test_ir_drop_does_not_free_active_slot(self):
-        roster=[player(i) for i in range(1,17)]+[player(30,slot=21)]
+        roster=[player(i) for i in range(1,17)]+[player(30,slot=21,injury='INJURY_RESERVE')]
         e=self.fake(roster);e.season_ranks.return_value[30]=80
         with self.assertRaisesRegex(RuntimeError,'capacity'):
             self.invoke(e,[{'add':'Addition','drop':'Player 30'}])
         e.add_drop.assert_not_called()
 
     def test_active_opening_allowed_with_ir_occupied(self):
-        roster=[player(i) for i in range(1,16)]+[player(30,slot=21)]
+        roster=[player(i) for i in range(1,16)]+[player(30,slot=21,injury='INJURY_RESERVE')]
         e=self.fake(roster)
         self.invoke(e,[{'add':'Addition','drop':None}])
         e.add_drop.assert_called_once()
@@ -173,7 +173,7 @@ class PipelineTests(unittest.TestCase):
         self.invoke(e,[]);e.drop.assert_not_called()
 
     def test_scheduler_persists_failure(self):
-        with tempfile.TemporaryDirectory() as d,patch.object(scheduler,'ROOT',Path(d)),patch.object(scheduler,'log') as log:
+        with tempfile.TemporaryDirectory() as d,patch.object(scheduler,'ROOT',Path(d)),patch.object(scheduler,'log') as log,patch.object(scheduler,'notify_failure'):
             (Path(d)/'logs').mkdir();state={}
             result=scheduler.run_step('waivers(test)',Mock(side_effect=RuntimeError('bad transaction')),state)
             self.assertIsNone(result)

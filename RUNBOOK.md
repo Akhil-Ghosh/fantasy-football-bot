@@ -1,5 +1,15 @@
 # AUTOBOTS runbook
 
+## November 22 healthy-IR repair
+
+- Every news poll checks for healthy/ineligible players occupying IR, even without a new injury-status change. Acquisition reviews resolve IR legality first.
+- If activation needs space, the lineup planner can drop only lower-season-projection, unlocked, droppable bench players outside the global top40, not involved in any pending transaction and not selected to start. This automatic cleanup requires explicit redraft settings and known rankings. With no safe opening it fails for owner review; it never drops protected players to force activation.
+- Drop results are re-read before activation. If a later lineup write fails, the next poll sees the existing opening and retries; transactions are not blindly repeated.
+- Failed pregame and weekly passes remain retryable. Tuesday lineup/waiver/trade components track their own success so retries do not repeat completed components.
+- Game-day news polls revisit unlocked zero-projection/out starters, including bye-week holes, via normal bounded waiver review (hourly after success; next tick after failure). Locked players are untouched.
+- Optional `ALERT_TELEGRAM_TARGET` enables owner-only notifications through `OPENCLAW_BIN message send`, bounded to20 seconds and once per failed step per hour after successful delivery. Failed notification attempts are logged and retried on the next failure. Local `alerts.jsonl` remains the audit trail.
+- Regression tests plus the saved pre-repair week11 roster replay verify Douglas drop selection, Hall IR-to-RB activation and Stevenson benching. Verification sends no live roster transactions.
+
 Bot-run team **AUTOBOTS** (team 8) in ESPN **KMI League** (id 679963242). Account ohmyghosh.oc@gmail.com.
 Project: `~/OhMyGhosh Fantasy Bot`. Secrets in `.env` (mode 600). Python env in `.venv`.
 
