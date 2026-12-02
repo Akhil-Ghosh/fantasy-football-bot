@@ -133,11 +133,22 @@ def activation_drops(roster, assign, active_cap, settings, ranks, pending_ids):
     return candidates[:needed]
 
 
+def verified_roster(e, week, predicate, description, attempts=4):
+    """Allow bounded ESPN read propagation; never resubmit a write while verifying it."""
+    for attempt in range(attempts):
+        roster = e.my_roster(scoring_period=week, fresh=True)
+        if roster and predicate({p['id']: p for p in roster}):
+            return roster
+        if attempt + 1 < attempts:
+            time.sleep(attempt + 1)
+    raise RuntimeError(f'{description} not reflected after {attempts} fresh ESPN roster reads; no write was retried')
+
+
 def run(week=None, dry=False, reason="scheduled"):
     e = ESPNWrites()
     L = e.league(views=("mStatus", "mSettings"))
     week = week or max(1, L["status"].get("currentMatchupPeriod", 1))
-    roster = enrich(e.my_roster(scoring_period=week), e.season)
+    roster = enrich(e.my_roster(scoring_period=week, fresh=True), e.season)
     if not roster:
         print("empty roster"); return
     active_cap, ir_cap = capacities(L["settings"])
@@ -152,9 +163,11 @@ def run(week=None, dry=False, reason="scheduled"):
                 journal(action='ir_activation_drop', week=week, drop=p['name'], player_id=p['id'], ok=True, reason=reason)
             roster = [other for other in roster if other['id'] != p['id']]
         if not dry:
-            roster = enrich(e.my_roster(scoring_period=week), e.season)
-            if any(p['id'] in {d['id'] for d in drops} for p in roster):
-                raise RuntimeError('IR activation drop not reflected in live roster')
+            dropped = {d['id'] for d in drops}
+            retained = {p['id'] for p in roster}
+            roster = enrich(verified_roster(e, week,
+                            lambda rows: not dropped.intersection(rows) and retained.issubset(rows),
+                            'IR activation drop'), e.season)
         assign = best_lineup(roster, week, ir_slots=ir_cap)
         if sum(assign.get(p['id'], p['slot']) != IR for p in roster) > active_cap:
             raise RuntimeError('IR activation still exceeds active capacity after cleanup')
@@ -168,6 +181,9 @@ def run(week=None, dry=False, reason="scheduled"):
         return moves
     try:
         r = e.set_lineup(moves, week)
+        expected = {pid: to for pid, _, to in moves}
+        verified_roster(e, week, lambda rows: all(pid in rows and rows[pid]['slot'] == slot
+                         for pid, slot in expected.items()), 'Lineup transaction')
         journal(action="lineup", week=week, reason=reason, moves=moves, ok=True)
         print("applied:", str(r)[:200])
     except Exception as ex:

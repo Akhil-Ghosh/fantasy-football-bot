@@ -1,5 +1,13 @@
 # AUTOBOTS runbook
 
+## December 2 response and verification repair
+
+- December1 trade failure was a truncated900-token response with816 reasoning tokens, not an ESPN trade-write failure. The existing scheduled retry later succeeded. Trade proposals now start with4000 output tokens; structured calls reject empty, incomplete, non-object, or length-truncated output and retry within the existing bounded retry count, increasing the budget up to12000. Malformed responses never become decisions. Logs include finish reason, token budget, and attempt number.
+- Proposal structure (team ID and unique, nonempty player-name lists) is validated before any trade write. Unsupported or invalid output fails closed; it is not silently interpreted as an empty proposal list.
+- Roster reads used for lineup decisions and transaction confirmation request fresh URLs with no-cache headers. Drop/lineup confirmation allows four reads with1/2/3-second pauses for propagation; verification never resubmits the write. An empty or still-unpropagated roster remains an explicit failure. A subsequent scheduled run still uses current live state, not a replay of the old transaction.
+- December1 IR drop alert was followed by a later successful Higgins activation. The old one-read verification is replaced; no new roster moves or trades were submitted during December2 repair verification.
+- Verification:62 regression tests, a live fresh-roster read, lineup dry run, and a live-model UNSENT trade proposal under an ESPN `_post` write barrier. Both15-minute scheduler and2-minute DM watcher restored afterward.
+
 ## November 22 healthy-IR repair
 
 - Every news poll checks for healthy/ineligible players occupying IR, even without a new injury-status change. Acquisition reviews resolve IR legality first.

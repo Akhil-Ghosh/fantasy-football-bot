@@ -185,6 +185,8 @@ class PipelineTests(unittest.TestCase):
     def test_scheduler_reviews_unchanged_bench_ir(self):
         from bot import news, chat, trades
         state={'post_draft_done':True,'news':0,'chat':10**12}
+        today=scheduler.datetime.now(scheduler.TZ).strftime('%Y-%m-%d')
+        state.update(tue_pass=today,wed_pass=today)
         roster=[player(injury='INJURY_RESERVE',slot=20)]
         client=Mock();client.league.return_value={'status':{'currentMatchupPeriod':7}}
         with patch.object(scheduler,'load',return_value=state),patch.object(scheduler,'save'),patch.object(scheduler,'log'), \

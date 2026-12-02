@@ -80,9 +80,12 @@ class ESPN:
         return self._get(f"{READ}/seasons/{self.season}/segments/0/leagues/{self.league_id}",
                          params=[("view", v) for v in views])
 
-    def view(self, view, extra_params=None, filter_=None):
+    def view(self, view, extra_params=None, filter_=None, fresh=False):
         params = [("view", view)] + list((extra_params or {}).items())
         headers = {"x-fantasy-filter": json.dumps(filter_)} if filter_ else None
+        if fresh:
+            params.append(('_', str(time.time_ns())))
+            headers = {**(headers or {}), 'Cache-Control': 'no-cache', 'Pragma': 'no-cache'}
         return self._get(f"{READ}/seasons/{self.season}/segments/0/leagues/{self.league_id}", params=params, headers=headers)
 
     def players(self, filter_, view="kona_player_info"):
@@ -141,9 +144,9 @@ class ESPNWrites(ESPN):
         return self.transaction(body)
 
     # ---------- reads used in-season ----------
-    def my_roster(self, scoring_period=None):
+    def my_roster(self, scoring_period=None, fresh=False):
         params = {"scoringPeriodId": scoring_period} if scoring_period else None
-        L = self.view("mRoster", extra_params=params)
+        L = self.view("mRoster", extra_params=params, **({'fresh': True} if fresh else {}))
         t = next(t for t in L["teams"] if t["id"] == TEAM_ID)
         out = []
         for e in t["roster"]["entries"]:

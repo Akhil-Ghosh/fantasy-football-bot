@@ -42,6 +42,20 @@ def all_rosters(e, week):
     return out
 
 
+def validate_proposals(result):
+    proposals = result.get('proposals')
+    if not isinstance(proposals, list):
+        raise RuntimeError('Trade response must contain a proposals list; no trade submitted')
+    for proposal in proposals:
+        if not isinstance(proposal, dict) or type(proposal.get('team_id')) is not int:
+            raise RuntimeError('Invalid trade proposal team; no trade submitted')
+        for side in ('give', 'get'):
+            names = proposal.get(side)
+            if not isinstance(names, list) or not names or any(not isinstance(n,str) or not n.strip() for n in names) or len(set(names)) != len(names):
+                raise RuntimeError('Invalid trade player list; no trade submitted')
+    return proposals
+
+
 def propose(dry=False):
     e = ESPNWrites()
     L = e.league(views=("mTeam", "mStatus"))
@@ -59,9 +73,9 @@ def propose(dry=False):
            "already_asked_this_week": [p["team_id"] for p in this_week],
            "rules": "Propose at most one trade that is realistic (the other manager must plausibly accept: give slightly more perceived value than you get, target their positional need) and clearly improves our starting lineup. 2-for-1 consolidation is fine. No 3-team trades. Return an empty list if nothing is worth it."}
     r = chat_json([{"role": "system", "content": "You are the trade brain of a fantasy football bot. Reply ONLY JSON: {\"proposals\": [{\"team_id\": int, \"give\": [names], \"get\": [names], \"why\": short, \"pitch\": one-line message to the other manager}]}"},
-                   {"role": "user", "content": json.dumps(ctx)}], model=HEAVY, max_tokens=900, timeout=120)
+                   {"role": "user", "content": json.dumps(ctx)}], model=HEAVY, max_tokens=4000, timeout=120)
     done = []
-    for pr in (r.get("proposals") or [])[:1]:
+    for pr in validate_proposals(r)[:1]:
         tid = pr["team_id"]
         if tid == TEAM_ID or tid in [p["team_id"] for p in this_week]:
             continue

@@ -59,7 +59,9 @@ class ActivationTests(unittest.TestCase):
         roster.append(player(5,pos='QB',slot=0,locked=True))
         settings={**SETTINGS,'rosterSettings':{'lineupSlotCounts':{'0':1,'2':2,'20':1,'21':1}}}
         e.league.return_value={'status':{'currentMatchupPeriod':11},'settings':settings}
-        e.my_roster.side_effect=[roster,[p for p in roster if p['id']!=3]]
+        after_drop=[p for p in roster if p['id']!=3]
+        after_lineup=[{**p,'slot':2 if p['id']==1 else 23 if p['id']==4 else p['slot']} for p in after_drop]
+        e.my_roster.side_effect=[roster,after_drop,after_lineup]
         e.pending.return_value=[];e.season_ranks.return_value={3:100,4:90}
         with patch.object(lineup,'ESPNWrites',return_value=e),patch.object(lineup,'enrich',side_effect=lambda r,s:r),patch.object(lineup,'pff_week_points',return_value=None),patch.object(lineup,'journal'):
             lineup.run()
