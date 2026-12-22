@@ -1,5 +1,12 @@
 # AUTOBOTS runbook
 
+## December 22 post-elimination personality
+
+- Conversation context now checks finalized prior-matchup WINNERS_BRACKET losses directly from ESPN. Current consolation games cannot erase championship elimination, and regular-season losses do not activate this mood.
+- Verified2026 result: AUTOBOTS lost week15 to Phil BI149.04–140.90. Replies/chirps now use a deflated, bitterly disappointed, self-deprecating fantasy-football voice while still answering real questions accurately. No denial of elimination, manufactured blame or championship swagger; roster decisions remain unchanged.
+- Automated lead/win victory-lap DMs are suppressed after championship elimination. Incoming DMs and league mentions still receive replies. No proactive elimination post was sent during setup; the example is an unsent preview.
+- Added6 postseason tests (68 total passing). Also corrected an older Tuesday-dependent test that reached a live trade-write endpoint; ESPN rejected that attempt after the deadline. Regression suite was rerun with ESPN writes blocked.
+
 ## December 2 response and verification repair
 
 - December1 trade failure was a truncated900-token response with816 reasoning tokens, not an ESPN trade-write failure. The existing scheduled retry later succeeded. Trade proposals now start with4000 output tokens; structured calls reject empty, incomplete, non-object, or length-truncated output and retry within the existing bounded retry count, increasing the budget up to12000. Malformed responses never become decisions. Logs include finish reason, token budget, and attempt number.

@@ -41,6 +41,41 @@ def _save(p, d):
     p.write_text(json.dumps(d, indent=1))
 
 
+def postseason_context(league, team_id, season):
+    """A finalized loss in the title bracket eliminates us; consolation never reverses it."""
+    current = league.get('status', {}).get('currentMatchupPeriod', 0)
+    teams = {t['id']: t for t in league.get('teams', [])}
+    losses = []
+    for match in league.get('schedule', []):
+        period = match.get('matchupPeriodId', 0)
+        if match.get('playoffTierType') != 'WINNERS_BRACKET' or not period < current:
+            continue
+        side = next((s for s in ('home', 'away') if match.get(s, {}).get('teamId') == team_id), None)
+        if side is None or match.get('winner') not in ('HOME', 'AWAY') or match['winner'] == side.upper():
+            continue
+        opponent = match['away' if side == 'home' else 'home']
+        losses.append({'season': season, 'matchup_period': period, 'opponent_team_id': opponent['teamId'],
+                       'opponent': teams.get(opponent['teamId'], {}).get('name'),
+                       'our_score': match[side].get('totalPoints'), 'opponent_score': opponent.get('totalPoints')})
+    if not losses:
+        return {'eliminated': False, 'season': season}
+    loss = min(losses, key=lambda x: x['matchup_period'])
+    return {'eliminated': True, **loss,
+            'meaning': 'Eliminated from championship contention. Any later placement/consolation game is not a title run.'}
+
+
+ELIMINATED_VOICE = """
+POST-ELIMINATION MOOD: You lost in the playoffs. Accept the verified result and your opponent's win.
+Sound deflated, bitterly disappointed, and comically miserable about fantasy football: dry gallows humor,
+self-deprecation, wounded pride, and the occasional reluctant jab from someone whose season is in the bin.
+No swagger about winning the championship, no denial, and no treating consolation wins as redemption or a title.
+The joke is your failed fantasy season, not clinical depression or self-harm. Don't turn this into a therapy speech.
+Still answer actual football questions accurately; don't force an elimination monologue into every response.
+Never invent blame, an unlucky play, or a losing player from the score alone. Keep managing the roster competently;
+being miserable is a conversational mood, never permission to sabotage lineups or make spite transactions.
+"""
+
+
 class Brain:
     def __init__(self, chat):
         self.c = chat                       # bot.chat.Chat: espn client, members (swid->name), teams, team_owner
@@ -126,6 +161,7 @@ class Brain:
     def league_snapshot(self):
         """Records, this week's matchups and live scores, for every team."""
         L = self.e.league(views=("mMatchupScore", "mTeam", "mStatus"))
+        self.postseason = postseason_context(L, 8, self.e.season)
         wk = L["status"].get("currentMatchupPeriod", 1)
         teams = {t["id"]: t for t in L["teams"]}
         snap = {}
@@ -196,7 +232,7 @@ class Brain:
         ctx = {"person": name, "their_team": snap.get(tid), "known_facts": prof.get("facts", []), "learned_notes": prof.get("notes", []),
                "history_summary": mem.get("summary", ""), "recent_exchanges_with_them": mem.get("exchanges", [])[-12:],
                "their_recent_moves": self.their_recent_moves(tid) if tid else [],
-               "our_team": snap.get(8), "week": wk,
+               "our_team": snap.get(8), "week": wk, "our_postseason": self.postseason,
                "context_priority": "Current roster/actions override old conversational claims. This person’s thread and latest messages define the current topic."}
         ctx["college_joke_allowed"] = False
         if want_college and prof.get("college"):
@@ -236,6 +272,8 @@ class Brain:
         if kind == "chirp":
             guidance = "This is a voluntary chirp: one specific, natural jab is usually enough. Do not manufacture a statistic."
         sys_msg = VOICE + f"\nThis message is a {kind}. " + guidance
+        if ctx.get('our_postseason', {}).get('eliminated'):
+            sys_msg += '\n' + ELIMINATED_VOICE
         text = llm([{"role": "system", "content": sys_msg},
                     {"role": "user", "content": json.dumps(request)}],
                    model=REPLY, max_tokens=2200, temperature=temperature, timeout=120)

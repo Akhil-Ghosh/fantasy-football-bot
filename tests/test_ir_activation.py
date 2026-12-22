@@ -111,7 +111,7 @@ class RetryTests(unittest.TestCase):
     def test_healthy_ir_detected_even_without_status_change(self):
         state={'post_draft_done':True,'chat':10**12}
         e=Mock();e.league.return_value={'status':{'currentMatchupPeriod':11}}
-        with patch.object(scheduler,'load',return_value=state),patch.object(scheduler,'save'),patch.object(scheduler,'log'),patch.object(scheduler,'notify_failure'),patch.object(news,'check',return_value={'changes':[],'roster':[player(slot=21)]}),patch.object(news,'week_schedule',return_value={}),patch.object(lineup,'run') as run,patch.object(espn,'ESPNWrites',return_value=e),patch.object(chat,'Chat'),patch.object(trades,'answer_incoming'):
+        with patch.object(scheduler,'load',return_value=state),patch.object(scheduler,'save'),patch.object(scheduler,'log'),patch.object(scheduler,'notify_failure'),patch.object(news,'check',return_value={'changes':[],'roster':[player(slot=21)]}),patch.object(news,'week_schedule',return_value={}),patch.object(lineup,'run') as run,patch.object(espn,'ESPNWrites',return_value=e),patch.object(chat,'Chat'),patch.object(trades,'answer_incoming'),patch.object(trades,'propose'),patch.object(waivers,'run'):
             scheduler.main()
         self.assertTrue(any('IR' in c.kwargs.get('reason','') for c in run.call_args_list))
 

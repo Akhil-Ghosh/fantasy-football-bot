@@ -206,6 +206,8 @@ class Chat:
         """Game days: if we're clearly ahead in the live matchup, DM the opponent once; DM again when the win is final."""
         st = load_state(); st.setdefault("matchup_msgs", {})
         wk, snap = self.brain.league_snapshot()
+        if self.brain.postseason.get('eliminated'):
+            return None  # No automated victory-lap DMs for consolation games after elimination.
         me = snap.get(8, {}); tw = me.get("this_week")
         if not tw:
             return None
